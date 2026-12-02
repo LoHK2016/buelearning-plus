@@ -1,0 +1,16 @@
+# 本機系統同編輯器暫存檔
+.DS_Store
+*.swp
+*~
+
+# 本機設定同測試記錄
+.env
+.env.*
+!.env.example
+*.log
+/tmp/
+
+# 可能包含登入資料嘅瀏覽器記錄同匯出檔
+*.har
+*.har.gz
+tampermonkey-backup*.zip
