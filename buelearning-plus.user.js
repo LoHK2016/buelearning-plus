@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BUeLearning Plus — Calendar submission status
 // @namespace    buelearning-plus
-// @version      0.1.0
+// @version      0.1.1
 // @description  Show the submission status of Moodle assignments on the calendar.
 // @match        https://buelearning.hkbu.edu.hk/my/
 // @match        https://buelearning.hkbu.edu.hk/my/index.php
@@ -15,7 +15,8 @@
 (() => {
     'use strict';
 
-    const calendarLinks = '[data-template="core_calendar/month_detailed"] ' +
+    const calendarSelector = '[data-template="core_calendar/month_detailed"]';
+    const calendarLinks = `${calendarSelector} ` +
         'li[data-event-component="mod_assign"][data-event-eventtype="due"] > a[data-event-id][href]';
     const assignmentPath = '/mod/assign/view.php';
     const statusLabels = {
@@ -121,6 +122,7 @@
     const pendingCourses = new Set();
     const maxConcurrentRequests = 4;
     const reuseForMs = 15000;
+    let refreshBefore = -Infinity;
     let resolvingEvents = false;
     let frame = null;
 
@@ -154,7 +156,6 @@
 
     function scanCalendar() {
         frame = null;
-        const now = Date.now();
         const unresolvedEvents = new Set();
         for (const link of document.querySelectorAll(calendarLinks)) {
             const dot = link.querySelector('.calendar-circle');
@@ -175,9 +176,11 @@
             }
 
             const result = courseResults.get(courseId);
-            if (result && now - result.checkedAt < reuseForMs) {
+            if (result) {
                 markDot(link, dot, name, result.statusesByAssignment.get(id) ?? 'unknown');
-            } else if (!pendingCourses.has(courseId) && pendingCourses.size < maxConcurrentRequests) {
+                if (result.checkedAt >= refreshBefore) continue;
+            }
+            if (!pendingCourses.has(courseId) && pendingCourses.size < maxConcurrentRequests) {
                 void updateCourse(courseId);
             }
         }
@@ -190,12 +193,25 @@
         frame ??= requestAnimationFrame(scanCalendar);
     }
 
-    function startCalendar() {
-        const observer = new MutationObserver(scheduleScan);
-        observer.observe(document.querySelector('#region-main') ?? document.body, { childList: true, subtree: true });
-        window.addEventListener('focus', scheduleScan);
-        window.addEventListener('pageshow', scheduleScan);
+    function refreshCalendar() {
+        // Completing a request can advance the queue without expiring earlier results.
+        refreshBefore = Date.now() - reuseForMs;
         scheduleScan();
+    }
+
+    function startCalendar() {
+        const observer = new MutationObserver(records => {
+            const calendarChanged = records.some(({ target, addedNodes }) =>
+                target.closest?.(calendarSelector) || [...addedNodes].some(node =>
+                    node.matches?.(calendarSelector) || node.querySelector?.(calendarSelector),
+                ),
+            );
+            if (calendarChanged) refreshCalendar();
+        });
+        observer.observe(document.querySelector('#region-main') ?? document.body, { childList: true, subtree: true });
+        window.addEventListener('focus', refreshCalendar);
+        window.addEventListener('pageshow', refreshCalendar);
+        refreshCalendar();
     }
 
     function startWhenMoodleIsReady() {
